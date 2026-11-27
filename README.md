@@ -34,7 +34,7 @@ The project will produce a reproducible Python pipeline that scrapes and cleans 
 We use two corpora:
 
 - **A. Labeled sentences (training and evaluation):** the "Trillion Dollar Words" dataset. One item is one sentence from FOMC minutes, press conferences, or speeches, labeled hawkish, dovish, or neutral (0 = dovish, 1 = hawkish, 2 = neutral, per the dataset card). Fields: `sentence`, `year`, `label`. Size: 2,480 sentences (1,984 train, 496 test) from 473 documents, 1996 to 2022: 1,131 from minutes, 1,026 from speeches, and 323 from press conferences. About 49% neutral, 26% dovish, 24% hawkish.
-- **B. FOMC minutes (scored by the trained classifier):** one item is one set of meeting minutes, split into sentences, with meeting date, release date, URL, and text. About 8 meetings a year, so roughly 250 sets of minutes from 1996 to 2026, each 100+ sentences.
+- **B. FOMC minutes (scored by the trained classifier):** one item is one set of meeting minutes, split into sentences, with meeting date, release date, URL, and text. About 8 meetings a year: 247 sets of minutes, from the Jan 1996 to the Oct 2026 meeting. As in the dataset authors' pipeline, we keep only sentences that contain one of their 16 policy keywords (for example "inflation", "interest rate", "employment"), which leaves 24,784 sentences, about 48% of the total.
 - **Outcome data:** fed funds target rate and Treasury yields from FRED.
 
 ### Source and Access
@@ -50,9 +50,9 @@ We use two corpora:
 **B. FOMC minutes**
 - **Dataset or corpus name:** Minutes of the Federal Open Market Committee
 - **Original source organization or creator:** Board of Governors of the Federal Reserve System
-- **Original collection process:** the FOMC publishes minutes of each meeting, about three weeks after the meeting since December 2004 and after the next meeting before that. For 1996 to 2022, the dataset authors already collected and sentence-split all 214 sets of minutes, with Fed URLs and release dates; we will spot-check a sample against federalreserve.gov before relying on them.
+- **Original collection process:** the FOMC publishes minutes of each meeting, about three weeks after the meeting since December 2004 and after the next meeting before that. For meetings from Jan 1996 to Sep 2022, the dataset authors already collected and sentence-split all 214 sets of minutes, with Fed URLs and release dates; we will spot-check a sample against federalreserve.gov before relying on them.
 - **Direct link:** [FOMC meeting calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm); minutes URLs follow `/monetarypolicy/fomcminutesYYYYMMDD.htm`.
-- **Access method:** web collection of 2023 to 2026 minutes with `requests` and `BeautifulSoup` (static HTML); download of the authors' files for 1996 to 2022.
+- **Access method:** web collection of the 33 sets of minutes from Nov 2022 to 2026 with `requests` and `BeautifulSoup` (static HTML; `src/scrape_minutes.py`, notebook 04); download of the authors' files for Jan 1996 to Sep 2022.
 - **Access, licensing, privacy, or redistribution considerations:** Fed publications are public, but we will read the site's Website Policies before sharing raw text, use an identifying User-Agent, rate-limit requests, and cache everything. Raw downloaded text is kept out of the repository.
 - **Backup corpus (optional):** if the Hugging Face dataset is unusable, Stanford's FOMC minutes corpus (1967 to 2008) provides unlabeled text.
 
@@ -69,7 +69,7 @@ All four sentences and labels are taken from the labeled dataset; sources were t
 
 ### Fit with the Task
 
-Corpus A supplies the labeled sentences needed to train and test the classifier, and corpus B supplies the minutes it scores to build the tone series, including 2023 to 2026, which A does not cover. Important gaps:
+Corpus A supplies the labeled sentences needed to train and test the classifier, and corpus B supplies the minutes it scores to build the tone series, including Nov 2022 to 2026, which A does not cover. Important gaps:
 
 - The dataset's `year` field is misaligned with the sentences (it matches the true document year for only 6% of sentences, close to chance), and there is no document or date field. We matched every sentence back to the authors' source files and recovered its document, document type, date, and release date (`src/recover_metadata.py`, `results/metadata_recovery.md`).
 - In the official train/test split, every test sentence comes from a document that also has sentences in train, so it overstates accuracy.
@@ -90,7 +90,7 @@ Corpus A supplies the labeled sentences needed to train and test the classifier,
 
 - **Methods:** TF-IDF + logistic regression baseline; zero-shot FinBERT (trained for general financial sentiment, so we expect it to do poorly); fine-tuned FinBERT and RoBERTa; a meeting-level tone score with logistic regression for the next decision, using only minutes released before that decision (the previous meeting's minutes from 2005 on, two meetings back before then), with walk-forward validation against a "repeat the last move" baseline; event-window analysis of yield changes on minutes release days against tone change.
 - **Classifier evaluation:** macro-F1, per-class precision and recall, and confusion matrices on the official test split, document-grouped splits, and time-based splits on recovered dates (for example, train through 2015, test on 2016 to 2022), reported overall and for minutes sentences only, plus error analysis by failure type and confidence intervals.
-- **Recent minutes (2023 to 2026):** with no gold labels, we will check face validity: whether tone separates minutes before hikes, holds, and cuts, agreement with the published FOMC-RoBERTa model, and the sentences where our models disagree most. These are sanity checks, not proof of accuracy.
+- **Recent minutes (Nov 2022 to 2026):** these have no gold labels, so results for them are exploratory and we make no accuracy claim. We will check face validity: whether tone separates minutes before hikes, holds, and cuts, agreement with the published FOMC-RoBERTa model, and the sentences where our models disagree most. These are sanity checks, not proof of accuracy.
 - **Stretch:** an official-level hawkishness tracker and a simple hidden Markov model on the tone series.
 
 ## Questions for the Instructor
