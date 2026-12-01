@@ -288,9 +288,9 @@ save(fig, "09_error_types.png")
 x = scores["pred"].map({0: -1, 1: 1, 2: 0}) if scores["pred"].dtype != object else scores["pred"].map({"dovish": -1, "hawkish": 1, "neutral": 0})
 se = x.groupby(scores["meeting_key"]).agg(lambda v: v.std(ddof=1) / np.sqrt(len(v))).rename("se")
 t = tone.merge(se, left_on="meeting_key", right_index=True).sort_values("date")
-t["roll"] = t["tone"].rolling(8, center=True, min_periods=4).mean()
+t["roll"] = t["tone"].rolling(8, min_periods=4).mean()  # trailing: uses only minutes already released
 fig, ax = frame("Minutes turn hawkish when the Fed hikes and dovish when it cuts",
-                "Tone per meeting (share hawkish − share dovish) with 95% interval; line = 8-meeting average",
+                "Tone per meeting (share hawkish − share dovish) with 95% interval; line = trailing 8-meeting average",
                 "Source: results/tone_series_roberta_train2017.csv (247 meetings, by minutes release date). "
                 "Rate-cycle shading: approximate decision dates", size=(W * 1.15, H))
 cycles = [("1999-06-30", "2000-05-16", "hike"), ("2001-01-03", "2003-06-25", "cut"), ("2004-06-30", "2006-06-29", "hike"),
