@@ -1,108 +1,205 @@
-# Reading the Fed: Classifying Tone in FOMC Communications 
+# Reading the Fed: Classifying Hawkish and Dovish Tone in FOMC Minutes
 
-> **DSA 495 Topic Brief**
+DSA 495 text-analytics project. Team: Gaurav Pai, Jacob Jones, Angelus Jones.
 
-## Team Members
+We classify sentences from Federal Open Market Committee (FOMC) communications as **hawkish**, **dovish** or **neutral**, compare four classifiers on a chronological held-out test set, analyze where the best one fails, and use it to build a meeting-level tone series from the FOMC minutes for January 1996 to October 2026.
 
-- Gaurav Pai
-- Jacob Jones
-- Angelus Jones
+**Start here:** read this page, then [`notebooks/05_error_analysis.ipynb`](notebooks/05_error_analysis.ipynb). It compares all models and needs no GPU. The figures are in [`results/figures/`](results/figures/).
 
-## One-Sentence Task
+---
 
-**Given sentences from Federal Open Market Committee (FOMC) meeting minutes, we will classify each as hawkish, dovish, or neutral, aggregate the labels into a meeting-level tone score, and test whether that score helps anticipate the next rate decision and relates to Treasury yield reactions when the minutes are released.**
+## Results at a glance
 
-## Illustrative Input and Desired Output
+Test block: labeled sentences from 2018 to 2022 (536 sentences, 126 of them from minutes). The models never saw these sentences during training or model selection. Macro-F1 is the main metric, with 95% bootstrap intervals (notebook 05).
 
-- **Example input:** "Indeed, in the interest of fostering a continuation of sustainable growth of the economy, it would be desirable to tighten before any sign of actual higher inflation were to become evident." (from the [Feb 4-5, 1997 minutes](https://www.federalreserve.gov/fomc/minutes/19970204.htm))
-- **Desired output:** the label **hawkish**, with a probability for each of the three classes. At the document level, the system returns a tone score per meeting (share hawkish minus share dovish) dated by the day the minutes were released, a timeline of that score against the fed funds target rate, and a hike/hold/cut prediction for the next decision.
+| Model | Macro-F1, all (95% CI) | Macro-F1, minutes only | Accuracy, all |
+|---|---|---|---|
+| TF-IDF + logistic regression (balanced) | 0.534 (0.489–0.573) | 0.542 | 0.543 |
+| FinBERT, zero-shot | 0.500 (0.460–0.542) | 0.487 | 0.509 |
+| FinBERT, fine-tuned (3-seed ensemble) | 0.596 (0.555–0.638) | 0.562 | 0.603 |
+| **RoBERTa-base, fine-tuned (3-seed ensemble)** | **0.631 (0.589–0.673)** | **0.635** | **0.634** |
 
-## Background and Starting Point
+- **RoBERTa beats both baselines.** It is 0.097 macro-F1 above TF-IDF (paired bootstrap CI 0.052–0.142) and 0.131 above zero-shot FinBERT. Its 0.035 lead over fine-tuned FinBERT is not clearly significant: the CI runs from −0.000 to 0.072. Source: `results/model_comparison_paired.csv`.
+- **Most errors give a direction to a neutral sentence.** Of RoBERTa's 196 errors, 93 do this, 52 miss a direction, and 51 swap hawkish and dovish. In a stratified sample of 30 annotated errors, the gold label itself is debatable in 9, and 7 need context beyond the sentence (notebook 08).
+- **The model's confidence is informative.** Accuracy rises from 37% in the lowest confidence band to 85% in the highest. Keeping only predictions above 0.7 confidence keeps 65% of sentences at 73% accuracy. That threshold drops dovish sentences more than the other classes, so we do not filter the tone series on it (notebook 07).
+- **Tone series (exploratory).** Meeting tone has the expected sign in every hiking and cutting episode except the 2015–18 hikes. Minutes after November 2022 have no labels, so results there are face-validity checks, not accuracy claims (notebooks 06–07).
 
-The Fed expresses its stance in hedged language, so general sentiment tools often misread it: "increase" can signal tightening or easing depending on context. Our team wants a measurable signal that connects to macro regimes and risk. We start from the "Trillion Dollar Words" paper (Shah, Paturi, and Chava, ACL 2023), which introduced a labeled hawkish-dovish dataset: https://arxiv.org/abs/2305.07972
+![Model comparison](results/figures/03_model_comparison.png)
+![Tone series](results/figures/10_tone_series.png)
 
-## Intended Output and Success
+---
 
-The project will produce a reproducible Python pipeline that scrapes and cleans FOMC minutes, a classifier comparison with error analysis, and a meeting-level tone series. Users would be students, analysts, and researchers who want a transparent tone measure for central bank text.
+## Repository map
 
-**Success statement:** our best classifier clearly beats a simple baseline on held-out data, including later time periods than it was trained on, we can explain where it fails, and the tone series gives an answer on whether it adds information about policy decisions or yield moves.
+```
+DSA495-Fed-Reader/
+├── README.md                 this file: purpose, results, how to reproduce
+├── requirements.txt          Python dependencies
+├── src/                      reusable scripts (run from the repo root)
+│   ├── load_fomc_dataset.py    1. download the labeled dataset from Hugging Face
+│   ├── recover_metadata.py     2. trace each labeled sentence to its source document and date
+│   ├── scrape_minutes.py       3. build the minutes corpus (authors' text + our scrape of the Fed site)
+│   ├── tone_eval.py            shared helpers: load the agreed split, score predictions
+│   ├── make_figures.py         regenerate every figure in results/figures/
+│   ├── check_pipeline.py       consistency checks: data sizes, recomputed scores, tone series, README numbers
+│   ├── flag_sentences.py       superseded (exclusions now live in tone_eval.load_labeled)
+│   └── prepare_splits.py       superseded (earlier grouped-CV / walk-forward splits)
+├── notebooks/                numbered in run order (see below)
+├── data/                     not in git; rebuilt by the scripts
+│   ├── raw/                    downloads: HF dataset, authors' repo, cached Fed pages
+│   └── processed/              labeled_sentences.csv, minutes_sentences.csv
+├── results/                  small outputs, all in git
+│   ├── figures/                presentation and poster figures
+│   ├── model_comparison*.csv   scores, intervals, paired tests
+│   ├── preds_*.csv, scores_*.csv, val_grid_*.csv   per-model predictions and tuning grids
+│   ├── errors_roberta.csv, error_annotations_roberta.csv   error analysis
+│   ├── minutes_scores_*.csv, tone_series_*.csv            scored minutes and tone per meeting
+│   ├── *.md                    data reports (dataset summary, metadata recovery, minutes corpus)
+│   └── old_split/              superseded results from earlier evaluation schemes
+└── docs/
+    ├── topic_brief.md          the original topic brief, as submitted
+    └── project-notes.md        design decisions and their reasons
+```
 
-## Preferred Data
+### Notebooks
 
-### Corpus
+| # | Notebook | What it does | Runs on |
+|---|---|---|---|
+| 01 | [`01_baseline_classification`](notebooks/01_baseline_classification.ipynb) | Applies the exclusions and builds the chronological split; TF-IDF + logistic regression baseline | CPU |
+| 02 | [`02_finbert_zero_shot`](notebooks/02_finbert_zero_shot.ipynb) | Zero-shot FinBERT (sentiment model mapped to stance), no training | GPU, <1 min |
+| 03 | [`03_finetune_transformer`](notebooks/03_finetune_transformer.ipynb) | Fine-tunes **FinBERT**: tunes on 2015–17, retrains on 1996–2017, 3 seeds | GPU, ~20 min |
+| 03 | [`03_finetune_transformer_roberta`](notebooks/03_finetune_transformer_roberta.ipynb) | Same notebook run with **RoBERTa-base** | GPU, ~20 min |
+| 04 | [`04_scrape_minutes`](notebooks/04_scrape_minutes.ipynb) | Notebook version of `src/scrape_minutes.py`: scrape, trim, sentence-split, keyword filter, check against the authors' text | CPU, ~2 min |
+| 05 | [`05_error_analysis`](notebooks/05_error_analysis.ipynb) | Model comparison with bootstrap CIs, confusion matrix, failure types, confidence | CPU |
+| 06 | [`06_score_minutes`](notebooks/06_score_minutes.ipynb) | Retrains the final RoBERTa model and scores all 247 sets of minutes; tone per meeting | GPU, ~15 min |
+| 07 | [`07_coverage_checks`](notebooks/07_coverage_checks.ipynb) | Keyword-filter coverage, truncation, selective prediction, drift on recent minutes | CPU |
+| 08 | [`08_examples_and_failure_types`](notebooks/08_examples_and_failure_types.ipynb) | Example sentences behind extreme meetings; failure types for a sample of 30 errors | CPU |
 
-We use two corpora:
+Every notebook is saved with its outputs, so you can read results without rerunning anything.
 
-- **A. Labeled sentences (training and evaluation):** the "Trillion Dollar Words" dataset. One item is one sentence from FOMC minutes, press conferences, or speeches, labeled hawkish, dovish, or neutral (0 = dovish, 1 = hawkish, 2 = neutral, per the dataset card). Fields: `sentence`, `year`, `label`. Size: 2,480 sentences (1,984 train, 496 test) from 473 documents, 1996 to 2022: 1,131 from minutes, 1,026 from speeches, and 323 from press conferences. About 49% neutral, 26% dovish, 24% hawkish.
-- **B. FOMC minutes (scored by the trained classifier):** one item is one set of meeting minutes, split into sentences, with meeting date, release date, URL, and text. About 8 meetings a year: 247 sets of minutes, from the Jan 1996 to the Oct 2026 meeting. As in the dataset authors' pipeline, we keep only sentences that contain one of their 16 policy keywords (for example "inflation", "interest rate", "employment"), which leaves 24,784 sentences, about 48% of the total.
-- **Outcome data:** fed funds target rate and Treasury yields from FRED.
+---
 
-### Source and Access
+## Data
 
-**A. Labeled sentences**
-- **Dataset or corpus name:** Trillion Dollar Words (`gtfintechlab/fomc_communication`)
-- **Original source organization or creator:** Financial Services Innovation Lab, Georgia Tech (Shah, Paturi, and Chava). The underlying text is published by the Federal Reserve.
-- **Original collection process:** the authors collected FOMC minutes, press conference transcripts, and speeches from federalreserve.gov (1996 to 2022), split them into sentences, sampled sentences, and annotated them by hand (see the paper for their guidelines). Hugging Face only redistributes the dataset; the authors' [GitHub repo](https://github.com/gtfintechlab/fomc-hawkish-dovish) holds their source files.
-- **Direct link:** https://huggingface.co/datasets/gtfintechlab/fomc_communication
-- **Access method:** download with the Hugging Face `datasets` library (`src/load_fomc_dataset.py`).
-- **Access, licensing, privacy, or redistribution considerations:** CC BY-NC 4.0, fine for non-commercial coursework. No private data; the text is public government communication.
+| Corpus | Source | Size | How we get it |
+|---|---|---|---|
+| **A. Labeled sentences** | "Trillion Dollar Words" (Shah, Paturi & Chava, ACL 2023), [`gtfintechlab/fomc_communication`](https://huggingface.co/datasets/gtfintechlab/fomc_communication), CC BY-NC 4.0 | 2,480 sentences from minutes, speeches and press conferences, 1996–2022 | `src/load_fomc_dataset.py` (Hugging Face `datasets`) |
+| **B. FOMC minutes** | Board of Governors of the Federal Reserve System ([calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm)) | 247 meetings, Jan 1996 to Oct 2026; 24,784 sentences after the keyword filter | 1996–Sep 2022: the authors' raw text from [`gtfintechlab/fomc-hawkish-dovish`](https://github.com/gtfintechlab/fomc-hawkish-dovish), cloned at commit `9864698`. Nov 2022 onward: scraped by `src/scrape_minutes.py` |
 
-**B. FOMC minutes**
-- **Dataset or corpus name:** Minutes of the Federal Open Market Committee
-- **Original source organization or creator:** Board of Governors of the Federal Reserve System
-- **Original collection process:** the FOMC publishes minutes of each meeting, about three weeks after the meeting since December 2004 and after the next meeting before that. For meetings from Jan 1996 to Sep 2022, the dataset authors already collected and sentence-split all 214 sets of minutes, with Fed URLs and release dates; we will spot-check a sample against federalreserve.gov before relying on them.
-- **Direct link:** [FOMC meeting calendar](https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm); minutes URLs follow `/monetarypolicy/fomcminutesYYYYMMDD.htm`.
-- **Access method:** web collection of the 33 sets of minutes from Nov 2022 to 2026 with `requests` and `BeautifulSoup` (static HTML; `src/scrape_minutes.py`, notebook 04); download of the authors' files for Jan 1996 to Sep 2022.
-- **Access, licensing, privacy, or redistribution considerations:** Fed publications are public, but we will read the site's Website Policies before sharing raw text, use an identifying User-Agent, rate-limit requests, and cache everything. Raw downloaded text is kept out of the repository.
-- **Backup corpus (optional):** if the Hugging Face dataset is unusable, Stanford's FOMC minutes corpus (1967 to 2008) provides unlabeled text.
+Labels: 0 = dovish, 1 = hawkish, 2 = neutral. No data files are committed: they are downloaded and cached in `data/raw/` and rebuilt into `data/processed/`. The scraper sends an identifying User-Agent, waits 2 seconds between requests, and caches every page, so reruns don't contact the Fed site again.
 
-### Examples
+### Preparation
 
-| Input sentence | Gold label |
-|---|---|
-| "Indeed, in the interest of fostering a continuation of sustainable growth of the economy, it would be desirable to tighten before any sign of actual higher inflation were to become evident." ([Feb 4-5, 1997 minutes](https://www.federalreserve.gov/fomc/minutes/19970204.htm)) | hawkish |
-| "Despite a recent uptick in consumer prices, year-over-year consumer inflation remained at a very low level." ([Aug 12, 2003 minutes](https://www.federalreserve.gov/fomc/minutes/20030812.htm)) | dovish |
-| "In Latin America, indicators suggested that economic activity in Mexico and Brazil expanded further in the first quarter." ([Apr 27-28, 2010 minutes](https://www.federalreserve.gov/monetarypolicy/fomcminutes20100428.htm)) | neutral |
-| "Participants judged that it would be appropriate to move the stance of monetary policy toward a neutral posture expeditiously." ([Mar 15-16, 2022 minutes](https://www.federalreserve.gov/monetarypolicy/fomcminutes20220316.htm)) | neutral (a hard case: in March 2022 this signaled rate hikes) |
+1. **Recover metadata** (`src/recover_metadata.py`). The dataset's `year` field matches the sentence's true document year only 6% of the time, and there is no document or date field. We match every sentence back to the authors' source files and recover its document, document type, date and minutes release date. Details: [`results/metadata_recovery.md`](results/metadata_recovery.md).
+2. **Exclusions** (`load_labeled()` in `src/tone_eval.py`). We drop 266 sentences that appear in several documents, since their date is ambiguous, and 12 speech-header rows (titles and bylines). That leaves **2,202 sentences from 469 documents**.
+3. **Chronological split** on the recovered year: train 1996–2014 (1,462 sentences), validation 2015–17 (204) for choosing settings, test 2018–22 (536), used once. Final models are retrained on 1996–2017. We do not use the official Hugging Face train/test split: every test sentence there comes from a document that also has sentences in train.
+4. **Minutes corpus** (`src/scrape_minutes.py`). Each page is trimmed to the policy discussion. Text is split into sentences with NLTK, and we keep sentences containing one of the authors' 16 policy keywords. We fixed a trimming-order bug in the authors' patterns that cut the December 2023 minutes to about a fifth. Details: [`results/minutes_corpus.md`](results/minutes_corpus.md).
+5. **Tokenization.** TF-IDF uses scikit-learn's word tokenizer. Transformers use their own subword tokenizers with inputs cut at 128 tokens; notebook 07 measures how many sentences that truncates.
 
-All four sentences and labels are taken from the labeled dataset; sources were traced through the dataset authors' files. The [March 2023 minutes](https://www.federalreserve.gov/monetarypolicy/fomcminutes20230322.htm) are an example of a recent, unlabeled document we would score.
+---
 
-### Fit with the Task
+## How to reproduce
 
-Corpus A supplies the labeled sentences needed to train and test the classifier, and corpus B supplies the minutes it scores to build the tone series, including Nov 2022 to 2026, which A does not cover. Important gaps:
+### 1. Environment
 
-- The dataset's `year` field is misaligned with the sentences (it matches the true document year for only 6% of sentences, close to chance), and there is no document or date field. We matched every sentence back to the authors' source files and recovered its document, document type, date, and release date (`src/recover_metadata.py`, `results/metadata_recovery.md`).
-- In the official train/test split, every test sentence comes from a document that also has sentences in train, so it overstates accuracy.
-- Only 46% of the labeled sentences come from minutes, and there are no labels after 2022.
-- We do not score FOMC statements: they are short, mostly repeat the previous statement, announce the decision we would predict, and are absent from the labeled data.
+The data scripts and CPU notebooks were run locally with Python 3.13. The GPU notebooks were run in Google Colab (T4 GPU).
 
-## Feasibility and Immediate Next Steps
+```bash
+git clone https://github.com/kgpai97-lab/DSA495-Fed-Reader.git
+cd DSA495-Fed-Reader
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
 
-- **Minimum viable project:** load the labeled data, compare TF-IDF + logistic regression with a fine-tuned transformer, and report macro-F1, a confusion matrix, and error analysis. The tone series, rate-decision prediction, and yield analysis are extensions.
-- **Data-access check:** Gaurav Pai has downloaded the Hugging Face dataset, summarized it (`results/dataset_summary.md`), and recovered each sentence's source document, date, and minutes release date (`results/metadata_recovery.md`). We confirmed the Fed calendar loads as static HTML with predictable links.
-- **Largest current risk:** label and metadata quality. Our time-based splits rely on dates recovered from the authors' files, which we have not yet checked against federalreserve.gov, and some labeled "sentences" are speech titles and bylines. A second risk is domain shift: the labeled data mixes minutes with speeches and press conferences and ends in 2022.
-- **Backup plan:** report results on the official test split alongside our document-grouped and time-based splits, and train a minutes-only variant to compare. If the recovered dates fail the spot check, fall back to document-grouped splits only.
-- **Next two actions:**
-  1. Spot-check recovered documents against federalreserve.gov, then run the TF-IDF baseline on document-grouped and time-based splits — [Team member TBD — 30 Oct
-  2. Write and test the 2023 to 2026 minutes scraper — Team member TBD — 30 Oct
+All paths in the code are relative to the repository root, so run scripts from there.
 
-## Possible Text-Analysis Method and Evaluation (Optional)
+### 2. Build the data (CPU, about 5 minutes, needs internet)
 
-- **Methods:** TF-IDF + logistic regression baseline; zero-shot FinBERT (trained for general financial sentiment, so we expect it to do poorly); fine-tuned FinBERT and RoBERTa; a meeting-level tone score with logistic regression for the next decision, using only minutes released before that decision (the previous meeting's minutes from 2005 on, two meetings back before then), with walk-forward validation against a "repeat the last move" baseline; event-window analysis of yield changes on minutes release days against tone change.
-- **Classifier evaluation:** macro-F1, per-class precision and recall, and confusion matrices on the official test split, document-grouped splits, and time-based splits on recovered dates (for example, train through 2015, test on 2016 to 2022), reported overall and for minutes sentences only, plus error analysis by failure type and confidence intervals.
-- **Recent minutes (Nov 2022 to 2026):** these have no gold labels, so results for them are exploratory and we make no accuracy claim. We will check face validity: whether tone separates minutes before hikes, holds, and cuts, agreement with the published FOMC-RoBERTa model, and the sentences where our models disagree most. These are sanity checks, not proof of accuracy.
-- **Stretch:** an official-level hawkishness tracker and a simple hidden Markov model on the tone series.
+```bash
+python src/load_fomc_dataset.py    # -> data/raw/fomc_communication_{train,test}.csv, results/dataset_summary.md
+python src/recover_metadata.py     # clones the authors' repo -> data/processed/labeled_sentences.csv
+python src/scrape_minutes.py       # -> data/processed/minutes_sentences.csv, results/minutes_corpus.md
+```
 
-## Questions for the Instructor
+### 3. Run the notebooks in order
 
-- Is the scope (classification core, with the tone series and market analysis as extensions) appropriate, or should we narrow it to the classifier comparison?
-- Is using an existing labeled dataset acceptable for the "raw text to analysis-ready data" requirement, given that we also scrape and clean our own documents?
-- Are time-based splits plus face-validity checks sufficient validation, given that we will not hand-label recent text?
-- Do you have expectations for the market-link component, given the small number of meetings and the limits of daily yield data?
+1. `01` (CPU): baseline.
+2. `02` and both `03` notebooks (GPU): transformer predictions. Each writes `results/preds_*.csv` and `results/scores_*.csv`.
+3. `05` (CPU): comparison and error analysis. It reads the saved predictions, so it runs without a GPU.
+4. `06` (GPU): scores the minutes and writes the tone series.
+5. `07` and `08` (CPU): diagnostics and examples.
 
-## AI-Use Statement
+Every notebook starts with the same setup cell, which works in both places:
 
-We used Claude (Anthropic), through Claude Code, while preparing this brief. 
+- **In Colab:** it clones the repo and installs `requirements.txt`. Open the notebook from GitHub and run all cells, with the runtime set to T4 GPU for notebooks 02, 03 and 06.
+- **Locally:** it moves from `notebooks/` up to the repo root, so open the notebooks in Jupyter from the repo.
 
-Claude was used to revise this brief to match the course template and our decision to score minutes only. Advice we incorporated: dropping FOMC statements from the scored text, dating tone by minutes release date, and not relying on the leaky official train/test split.
+Notebooks 02–08 also rebuild any missing processed data by running the step 2 scripts. Notebooks 01, 05 and 08 were rerun locally with the pinned versions, and they reproduced the committed `results/` files exactly.
 
+### 4. Regenerate the figures (CPU, under a minute)
+
+```bash
+python src/make_figures.py         # -> results/figures/*.png
+```
+
+### 5. Check the pipeline (CPU, a few seconds)
+
+```bash
+python src/check_pipeline.py
+```
+
+This prints PASS, FAIL or SKIP for each check and exits with status 1 if any check fails. The checks:
+
+- **Data:** sizes after the exclusions and split, that no document straddles two split periods, and that the minutes corpus is complete and every sentence passes the keyword filter.
+- **Results:** recomputes every score in `results/model_comparison.csv` from the saved predictions, and checks that each predicted label is the most probable class.
+- **Error analysis:** the error and annotation files are consistent with the predictions.
+- **Tone series:** rebuilds it from the sentence scores.
+- **README:** the results table here matches `results/`.
+
+The data checks are skipped if `data/processed/` hasn't been built.
+
+### Determinism
+
+- Every transformer setting is trained with 3 fixed seeds, and the predictions average the three seeds' probabilities.
+- Samples and bootstraps use `random_state=495`.
+- GPU training is not bit-for-bit deterministic, so a rerun of notebooks 03 and 06 can move scores slightly. The per-seed spread is in `results/scores_*.csv`.
+- Model weights are not saved. To rebuild them, rerun notebook 03 or 06. The base models are `ProsusAI/finbert` and `roberta-base` from Hugging Face; the chosen learning rate and epochs are in `results/val_grid_*.csv`.
+
+---
+
+## Limitations
+
+- **Small test set.** The test block has 536 sentences, only 126 of them from minutes, so minutes-only scores have wide intervals.
+- **Domain shift.**
+  - Only 46% of the labeled sentences come from minutes; the rest are speeches and press conferences.
+  - The labels end in 2022, so tone for minutes after November 2022 is **exploratory**: there are no labels to measure accuracy on.
+  - Notebook 07 checks confidence drift and similarity to the training text. Neither check proves accuracy.
+- **Label quality.** In the annotated sample of 30 errors, the gold label was debatable in about a third of cases. Some sentences need context that a sentence-level label cannot capture.
+- **Unverified source text.** The recovered dates, and so the time split, rest on the dataset authors' source files. We matched our own scrape against the authors' text for the 16 meetings both cover, and 14 match; the 2 differences are explained by the trimming bug. We have not systematically spot-checked the 1996–2022 files against federalreserve.gov.
+- **Keyword filter.** Tone measures only sentences that contain the authors' policy keywords, about 48% of each meeting's sentences.
+- **Planned extensions not done.** The topic brief planned two analyses that we did not complete: predicting the next rate decision from tone, and Treasury yield reactions on release days. The tone series is compared with rate cycles only visually (figures 10–11), not tested statistically.
+
+---
+
+## AI-use statement
+
+We used Claude (Anthropic), through Claude Code, during this project for the following:
+
+- **Writing:** revising the topic brief and this README.
+- **Code:** drafting and debugging the data scripts in `src/` and the notebooks.
+- **Design advice:** we adopted these suggestions:
+  - scoring minutes only
+  - dating tone by release date
+  - not using the leaky official split
+  - a single chronological split
+
+- **Figures:** `src/make_figures.py`.
+
+All reported numbers come from running the code in this repository; the saved notebook outputs and `results/` files are those runs.
+
+
+## References
+
+- Shah, A., Paturi, S., & Chava, S. (2023). *Trillion Dollar Words: A New Financial Dataset, Task & Market Analysis.* ACL 2023. https://arxiv.org/abs/2305.07972
+- Federal Reserve Board, FOMC minutes: https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm

@@ -1,13 +1,26 @@
-datasets>=2.19
-pandas>=2.0
-openpyxl>=3.1
-tabulate>=0.9
-scikit-learn>=1.3
-requests>=2.31
-beautifulsoup4>=4.12
-lxml>=5.0
-nltk>=3.8
-matplotlib>=3.7
-transformers>=4.40
-torch>=2.2
-accelerate>=0.30
+# Python 3.13. Exact versions of the local environment that ran the data scripts
+# (src/), the CPU notebooks (01, 04, 05, 07, 08) and src/make_figures.py.
+# The GPU notebooks (02, 03, 06) were run in Google Colab, which installs this
+# file in its first cell; their earlier runs used Colab's preinstalled
+# torch/transformers, so a rerun may differ slightly (see README, Determinism).
+
+# data access and preparation
+datasets==5.1.0
+pandas==3.0.6
+numpy==2.5.4
+openpyxl==3.1.5
+tabulate==0.10.0
+requests==2.34.2
+beautifulsoup4==4.15.0
+lxml==6.1.3
+nltk==3.10.4
+
+# modeling and evaluation
+scikit-learn==1.9.1
+torch==2.15.0
+transformers==5.24.1
+accelerate==1.16.0
+
+# figures and notebooks
+matplotlib==3.11.2
+ipykernel==7.4.0
